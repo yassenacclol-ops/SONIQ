@@ -1,5 +1,5 @@
 
-name: Build SONIQ Android APK
+name: Build SONIQ APK
 
 on:
   workflow_dispatch:
@@ -7,10 +7,7 @@ on:
     branches:
       - main
     paths:
-      - 'lib/**'
-      - 'android/**'
-      - 'assets/**'
-      - 'pubspec.yaml'
+      - 'SONIQ_V1.0.0_Starter.zip'
       - '.github/workflows/build.yml'
 
 permissions:
@@ -18,7 +15,7 @@ permissions:
 
 jobs:
   build:
-    name: Build SONIQ APK
+    name: Build SONIQ Android APK
     runs-on: ubuntu-latest
 
     steps:
@@ -37,29 +34,73 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Verify Flutter project
+      - name: Extract SONIQ project
+        shell: bash
         run: |
-          test -f pubspec.yaml
-          test -f lib/main.dart
-          test -d android
-          flutter --version
+          if [ ! -f "SONIQ_V1.0.0_Starter.zip" ]; then
+            echo "SONIQ ZIP file not found in repository root."
+            exit 1
+          fi
+
+          mkdir -p extracted
+          unzip -q SONIQ_V1.0.0_Starter.zip -d extracted
+
+          PUBSPEC=$(find extracted -type f -name pubspec.yaml -print -quit)
+
+          if [ -z "$PUBSPEC" ]; then
+            echo "pubspec.yaml was not found inside ZIP."
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$PUBSPEC")
+          echo "SONIQ_PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Project found at: $PROJECT_DIR"
+
+      - name: Generate Android project
+        shell: bash
+        run: |
+          cd "$SONIQ_PROJECT_DIR"
+
+          flutter create . \
+            --org com.soniq.player \
+            --project-name soniq \
+            --platforms=android
+
+          mkdir -p android/app/src/main
+
+          if [ -f android/AndroidManifest.example.xml ]; then
+            cp android/AndroidManifest.example.xml \
+              android/app/src/main/AndroidManifest.xml
+          else
+            echo "AndroidManifest.example.xml not found."
+            exit 1
+          fi
 
       - name: Install dependencies
-        run: flutter pub get
+        run: |
+          cd "$SONIQ_PROJECT_DIR"
+          flutter pub get
 
       - name: Analyze project
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+        run: |
+          cd "$SONIQ_PROJECT_DIR"
+          flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Run tests
-        run: flutter test
+        run: |
+          cd "$SONIQ_PROJECT_DIR"
+          flutter test
 
       - name: Build release APK
-        run: flutter build apk --release
+        run: |
+          cd "$SONIQ_PROJECT_DIR"
+          flutter build apk --release
 
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: SONIQ-Android-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: extracted/SONIQ_V1.0.0/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 30
